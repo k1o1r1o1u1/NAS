@@ -1,6 +1,85 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lantern NAS</title><link rel="stylesheet" href="style.css"></head><body>
-<aside><div class="brand"><span>✦</span> Lantern</div><nav><button class="nav active" data-path="">▣ <span>My files</span></button><button class="nav" id="recent">◷ <span>Recent</span></button></nav><div class="side-bottom"><div class="storage"><div><span>Storage</span><b id="storageText">Loading…</b></div><i><em id="storageBar"></em></i></div><div class="connection"><span class="dot"></span><span>Private network ready</span></div></div></aside>
-<main><header><div><p class="eyebrow">PERSONAL CLOUD</p><h1 id="title">My files</h1><div class="crumbs" id="crumbs"></div></div><div class="header-actions"><button class="secondary" id="newFolder">+ New folder</button><label class="primary">↑ Upload <input id="upload" type="file" multiple hidden></label><label class="icon-button" title="Upload a folder">⇧<input id="uploadFolder" type="file" webkitdirectory multiple hidden></label></div></header>
-<section class="toolbar"><div class="search">⌕ <input id="search" placeholder="Search this folder"></div><div class="view-actions"><span id="count"></span><button id="refresh" class="icon-button" title="Refresh">↻</button></div></section><section id="dropzone" class="content"><div id="grid" class="grid"></div><div id="empty" class="empty" hidden><div>⌂</div><h2>This folder is empty</h2><p>Drop files here or use Upload to get started.</p></div></section></main>
-<div id="toast" class="toast"></div><dialog id="renameDialog"><form method="dialog"><h2 id="dialogTitle">Rename</h2><input id="dialogInput" autocomplete="off"><div><button value="cancel" class="secondary">Cancel</button><button value="confirm" class="primary">Save</button></div></form></dialog>
-<script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lantern NAS</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <aside>
+      <div class="brand"><span>✦</span> Lantern</div>
+      <nav>
+        <button class="nav active" data-path="">▣ <span>My files</span></button
+        ><button class="nav" id="recent">◷ <span>Recent</span></button>
+      </nav>
+      <div class="side-bottom">
+        <div class="storage">
+          <div><span>Storage</span><b id="storageText">Loading…</b></div>
+          <i><em id="storageBar"></em></i>
+        </div>
+        <div id="driveUsage" class="drive-usage"></div>
+        <div class="connection">
+          <span class="dot"></span><span>Private network ready</span>
+        </div>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <div>
+          <p class="eyebrow">PERSONAL CLOUD</p>
+          <h1 id="title">My files</h1>
+          <div class="crumbs" id="crumbs"></div>
+        </div>
+        <div class="header-actions">
+          <button class="secondary" id="newFolder">+ New folder</button
+          ><label class="primary"
+            >↑ Upload <input id="upload" type="file" multiple hidden /></label
+          ><label class="icon-button" title="Upload a folder"
+            >⇧<input
+              id="uploadFolder"
+              type="file"
+              webkitdirectory
+              multiple
+              hidden
+          /></label>
+        </div>
+      </header>
+      <section class="toolbar">
+        <div class="search">
+          ⌕ <input id="search" placeholder="Search this folder" />
+        </div>
+        <div class="view-actions">
+          <span id="count"></span
+          ><button id="refresh" class="icon-button" title="Refresh">↻</button>
+        </div>
+      </section>
+      <section id="dropzone" class="content">
+        <div id="grid" class="grid"></div>
+        <div id="empty" class="empty" hidden>
+          <div>⌂</div>
+          <h2>This folder is empty</h2>
+          <p>Drop files here or use Upload to get started.</p>
+        </div>
+      </section>
+    </main>
+    <div id="transfer" class="transfer" hidden>
+      <div>
+        <b id="transferTitle">Uploading</b><span id="transferText"></span>
+      </div>
+      <i><em id="transferBar"></em></i>
+    </div>
+    <div id="toast" class="toast"></div>
+    <dialog id="renameDialog">
+      <form method="dialog">
+        <h2 id="dialogTitle">Rename</h2>
+        <input id="dialogInput" autocomplete="off" />
+        <div>
+          <button value="cancel" class="secondary">Cancel</button
+          ><button value="confirm" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <script src="app.js"></script>
+  </body>
+</html>

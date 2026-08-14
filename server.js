@@ -24,12 +24,14 @@ async function discoverVolumes() {
   if (process.env.NAS_VOLUMES) return configuredVolumes(process.env.NAS_VOLUMES);
   if (process.platform !== 'linux') return new Map([['Files', path.resolve(process.env.NAS_ROOT || path.join(__dirname, 'storage'))]]);
   const virtual = new Set(['proc','sysfs','devtmpfs','devpts','tmpfs','cgroup','cgroup2','overlay','squashfs','securityfs','pstore','debugfs','tracefs','fusectl','mqueue','autofs','configfs','binfmt_misc','nsfs','ramfs']);
-  const forbidden = ['/','/boot','/dev','/proc','/run','/snap','/sys','/var']; const result = new Map();
+  const result = new Map();
   const mounts = await fsp.readFile('/proc/mounts','utf8');
   for (const row of mounts.split('\n')) {
     const [source, rawMount, type] = row.split(' '); if (!source || !rawMount || virtual.has(type)) continue;
     const mount = rawMount.replace(/\\040/g,' ').replace(/\\011/g,'\t').replace(/\\134/g,'\\');
-    if (!path.isAbsolute(mount) || forbidden.some(prefix => mount === prefix || mount.startsWith(prefix + '/'))) continue;
+    // /mnt is the NAS boundary. Nothing outside it (including Ubuntu's root drive)
+    // can be listed or accessed through the web app.
+    if (!mount.startsWith('/mnt/') || mount.split('/').length !== 3) continue;
     let label = path.basename(mount).replace(/[^\w .-]/g,'_') || 'Drive', i = 2, candidate = label;
     while (result.has(candidate)) candidate = `${label} ${i++}`;
     result.set(candidate, mount);
@@ -42,8 +44,10 @@ function fail(res, code, message) { res.writeHead(code, { 'Content-Type': 'appli
 function sendJson(res, value, code = 200) { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); }
 function safePath(relative = '') {
   if (typeof relative !== 'string' || relative.includes('\0')) throw new Error('Invalid path');
-  const normalized = path.posix.normalize('/' + relative.replaceAll('\\', '/')).slice(1);
-  const [volume, ...parts] = normalized.split('/'); const root = VOLUMES.get(volume);
+  const normalized = displayPath(relative);
+  if (!normalized || normalized === 'mnt') throw new Error('Choose a data drive first');
+  const clean = path.posix.normalize('/' + normalized.replaceAll('\\', '/')).slice(1);
+  const [volume, ...parts] = clean.split('/'); const root = VOLUMES.get(volume);
   if (!root) throw new Error('Choose a data drive first');
   const target = path.resolve(root, ...parts);
   if (target !== root && !target.startsWith(root + path.sep)) throw new Error('Path escapes selected drive');
@@ -54,7 +58,10 @@ function safeName(name) {
   return name;
 }
 function requireItemPath(relative) { if (displayPath(relative).split('/').length < 2) throw new Error('This operation cannot target a data drive root'); }
-function displayPath(relative = '') { return relative.replaceAll('\\', '/').replace(/^\/+|\/+$/g, ''); }
+function displayPath(relative = '') {
+  const cleaned = String(relative || '').replaceAll('\\', '/').replace(/^\/+|\/+$/g, '');
+  return cleaned === 'mnt' ? 'mnt' : cleaned;
+}
 async function body(req) {
   const parts = []; let bytes = 0;
   for await (const part of req) { bytes += part.length; if (bytes > MAX_JSON) throw new Error('Request too large'); parts.push(part); }
@@ -65,8 +72,9 @@ async function statItem(relative) {
   return { name: path.basename(full), path: displayPath(relative), type: st.isDirectory() ? 'folder' : 'file', size: st.size, modified: st.mtimeMs };
 }
 async function list(relative = '') {
-  if (!displayPath(relative)) return [...VOLUMES].map(([name, full]) => ({ name, path: name, type: 'folder', size: 0, modified: fs.statSync(full).mtimeMs })).sort((a,b)=>a.name.localeCompare(b.name));
-  const full = safePath(relative); const entries = await fsp.readdir(full, { withFileTypes: true });
+  const normalized = displayPath(relative);
+  if (!normalized || normalized === 'mnt') return [...VOLUMES].map(([name, full]) => ({ name, path: name, type: 'folder', size: 0, modified: fs.statSync(full).mtimeMs })).sort((a,b)=>a.name.localeCompare(b.name));
+  const full = safePath(normalized); const entries = await fsp.readdir(full, { withFileTypes: true });
   const results = await Promise.all(entries.filter(e => e.name !== '.uploads').map(async e => {
     if (e.isSymbolicLink()) return null;
     const st = await fsp.stat(path.join(full, e.name));
@@ -74,8 +82,9 @@ async function list(relative = '') {
   }));
   return results.filter(Boolean).sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : a.type === 'folder' ? -1 : 1));
 }
+async function volumeStats() { return Promise.all([...VOLUMES].map(async ([name, volume]) => { const s=await fsp.statfs(volume); const block=Number(s.bsize), total=Number(s.blocks)*block, free=Number(s.bavail)*block; return { name, total, free, used: Math.max(0,total-free) }; })); }
 function mime(name) { return { '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.pdf':'application/pdf','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.gif':'image/gif','.webp':'image/webp','.mp4':'video/mp4','.mp3':'audio/mpeg','.txt':'text/plain','.json':'application/json' }[path.extname(name).toLowerCase()] || 'application/octet-stream'; }
-function contentDisposition(name) { return `attachment; filename*=UTF-8''${encodeURIComponent(name)}`; }
+function contentDisposition(name, inline = false) { return `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`; }
 function crc32(buf, c = ~0) { for (const b of buf) { c ^= b; for (let k=0;k<8;k++) c = (c>>>1) ^ (0xEDB88320 & -(c&1)); } return c; }
 function u16(n) { const b=Buffer.alloc(2); b.writeUInt16LE(n); return b; } function u32(n) { const b=Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; } function u64(n) { const b=Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; }
 async function zipFolder(res, relative) {
@@ -99,13 +108,15 @@ async function zipFolder(res, relative) {
 async function handleApi(req, res, url) {
   const route = url.pathname;
   if (req.method === 'GET' && route === '/api/list') return sendJson(res, { path: displayPath(url.searchParams.get('path') || ''), items: await list(url.searchParams.get('path') || '') });
-  if (req.method === 'GET' && route === '/api/download') {
+  if (req.method === 'GET' && route === '/api/volumes') return sendJson(res, { volumes: await volumeStats() });
+  if (req.method === 'GET' && (route === '/api/download' || route === '/api/view')) {
     const relative=displayPath(url.searchParams.get('path') || ''), full=safePath(relative), st=await fsp.stat(full);
     if (st.isDirectory()) return zipFolder(res, relative);
+    const inline=route === '/api/view';
     const range=req.headers.range; let start=0,end=st.size-1,code=200;
     if (range) { const match=/bytes=(\d*)-(\d*)/.exec(range); if (match) { start=match[1]?Number(match[1]):0; end=match[2]?Math.min(Number(match[2]),st.size-1):end; code=206; } }
     if (start > end || start >= st.size) return fail(res,416,'Invalid range');
-    res.writeHead(code, { 'Content-Type':mime(full), 'Content-Disposition':contentDisposition(path.basename(full)), 'Accept-Ranges':'bytes', 'Content-Length':end-start+1, ...(code===206 ? {'Content-Range':`bytes ${start}-${end}/${st.size}`}:{}) }); fs.createReadStream(full,{start,end}).pipe(res); return;
+    res.writeHead(code, { 'Content-Type':mime(full), 'Content-Disposition':contentDisposition(path.basename(full),inline), 'Accept-Ranges':'bytes', 'Content-Length':end-start+1, ...(code===206 ? {'Content-Range':`bytes ${start}-${end}/${st.size}`}:{}) }); fs.createReadStream(full,{start,end}).pipe(res); return;
   }
   if (req.method === 'POST' && route === '/api/folder') { const d=await body(req), name=safeName(d.name), target=safePath(path.posix.join(displayPath(d.parent || ''), name)); await fsp.mkdir(target); return sendJson(res, await statItem(path.posix.join(displayPath(d.parent || ''),name)),201); }
   if (req.method === 'POST' && route === '/api/rename') { const d=await body(req); requireItemPath(d.path); const name=safeName(d.name), old=safePath(d.path), dest=safePath(path.posix.join(path.posix.dirname(displayPath(d.path)),name)); await fsp.rename(old,dest); return sendJson(res,await statItem(path.posix.join(path.posix.dirname(displayPath(d.path)),name))); }
