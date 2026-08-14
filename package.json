@@ -1,0 +1,8 @@
+{
+  "name": "lantern-nas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A lightweight self-hosted file manager for LAN and Tailscale",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" }
+}
