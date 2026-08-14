@@ -30,9 +30,16 @@ async function discoverVolumes() {
     const [source, rawMount, type] = row.split(' '); if (!source || !rawMount || virtual.has(type)) continue;
     const mount = rawMount.replace(/\\040/g,' ').replace(/\\011/g,'\t').replace(/\\134/g,'\\');
     if (!mount.startsWith('/')) continue;
-    let label = mount === '/' ? 'Ubuntu root' : path.basename(mount).replace(/[^\w .-]/g,'_') || 'Drive', i = 2, candidate = label;
+    let label = mount === '/' ? 'System' : path.basename(mount).replace(/[^\w .-]/g,'_') || 'Drive', i = 2, candidate = label;
     while (result.has(candidate)) candidate = `${label} ${i++}`;
     result.set(candidate, mount);
+  }
+  // Ensure a dedicated System entry even if not present in /proc/mounts
+  if (!result.has('System')) {
+    try {
+      const rootStat = await fsp.stat('/');
+      if (rootStat.isDirectory()) result.set('System', '/');
+    } catch (e) { /* ignore */ }
   }
   return result;
 }
@@ -80,10 +87,16 @@ async function list(relative = '') {
   }));
   return results.filter(Boolean).sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) : a.type === 'folder' ? -1 : 1));
 }
-async function volumeStats() { return Promise.all([...VOLUMES].map(async ([name, volume]) => { const s=await fsp.statfs(volume); const block=Number(s.bsize), total=Number(s.blocks)*block, free=Number(s.bavail)*block; return { name, total, free, used: Math.max(0,total-free) }; })); }
+async function volumeStats() { return Promise.all([...VOLUMES].map(async ([name, volume]) => {
+    // Skip System volume for storage stats to avoid exposing system partition usage
+    if (name === 'System') return null;
+    const s = await fsp.statfs(volume);
+    const block = Number(s.bsize), total = Number(s.blocks) * block, free = Number(s.bavail) * block;
+    return { name, total, free, used: Math.max(0, total - free) };
+  }).filter(Boolean)); }
 function mime(name) { return { '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.pdf':'application/pdf','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.gif':'image/gif','.webp':'image/webp','.mp4':'video/mp4','.mp3':'audio/mpeg','.txt':'text/plain','.json':'application/json' }[path.extname(name).toLowerCase()] || 'application/octet-stream'; }
 function contentDisposition(name, inline = false) { return `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`; }
-function crc32(buf, c = ~0) { for (const b of buf) { c ^= b; for (let k=0;k<8;k++) c = (c>>>1) ^ (0xEDB88320 & -(c&1)); } return c; }
+function crc32(buf, c = ~0) { for (const b of buf) { c ^= b; for (const k=0;k<8;k++) c = (c>>>1) ^ (0xEDB88320 & -(c&1)); } return c; }
 function u16(n) { const b=Buffer.alloc(2); b.writeUInt16LE(n); return b; } function u32(n) { const b=Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; } function u64(n) { const b=Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); return b; }
 async function zipFolder(res, relative) {
   const root = safePath(relative); const name = path.basename(root) + '.zip'; const records=[]; let offset=0;
