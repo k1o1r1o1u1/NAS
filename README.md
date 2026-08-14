@@ -11,14 +11,14 @@ A small, dependency-free web file manager for an Ubuntu home server. It is desig
 
 ## Run on Ubuntu
 
-Mount every data drive you want to expose (for example under `/mnt`), then copy this directory to the server and run:
+Mount your data drives, then copy this directory to the server and run:
 
 ```bash
 cd /opt/lantern-nas
-NAS_VOLUMES='Home=/home/alex;Media=/mnt/media;Archive=/mnt/archive' node server.js
+node server.js
 ```
 
-`NAS_VOLUMES` is a semicolon-separated list of safe labels and absolute mount paths. Each becomes a top-level drive in the app. Only the listed locations are reachable; Ubuntu directories such as `/etc`, `/usr`, `/var`, `/proc`, and `/boot` are never offered. It must be writable by the account running the service. Visit `http://SERVER_LAN_IP:8787` from a device on your LAN.
+Lantern automatically discovers mounted data drives and shows each as a top-level drive. It excludes the Ubuntu root filesystem and virtual/system mounts, so locations such as `/etc`, `/usr`, `/var`, `/proc`, and `/boot` are never offered. It must be writable by the account running the service. Visit `http://SERVER_LAN_IP:8787` from a device on your LAN.
 
 For a permanent service, create `/etc/systemd/system/lantern-nas.service`:
 
@@ -32,15 +32,14 @@ Type=simple
 User=lantern
 WorkingDirectory=/opt/lantern-nas
 Environment=PORT=8787
-Environment="NAS_VOLUMES=Home=/home/alex;Media=/mnt/media;Archive=/mnt/archive"
 Environment=NAS_APP_DATA=/var/lib/lantern-nas
 ExecStart=/usr/bin/node /opt/lantern-nas/server.js
 Restart=on-failure
-RequiresMountsFor=/home/alex /mnt/media /mnt/archive
+RequiresMountsFor=/mnt/media /mnt/archive
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
-ReadWritePaths=/var/lib/lantern-nas /home/alex /mnt/media /mnt/archive
+ReadWritePaths=/var/lib/lantern-nas /mnt/media /mnt/archive
 
 [Install]
 WantedBy=multi-user.target
@@ -58,7 +57,6 @@ The `lantern` account also needs read/write access to every selected mount. The 
 ```bash
 sudo setfacl -R -m u:lantern:rwX /mnt/media
 sudo setfacl -R -m u:lantern:rwX /mnt/archive
-sudo setfacl -R -m u:lantern:rwX /home/alex
 ```
 
 ## Tailscale (recommended)
@@ -73,7 +71,7 @@ Open the HTTPS URL Tailscale prints from any signed-in device. Keep access restr
 
 ## Important operational notes
 
-- Add all of your mounted data drives to `NAS_VOLUMES`. Do not add `/`: it would make system locations available. Ensure each mount exists before the service starts.
+- Ensure every data drive is mounted before the service starts. The app discovers them automatically; it never shows the Ubuntu root disk.
 - The browser uploads chunks sequentially. If a connection drops, select the file again to start a fresh upload; already completed files remain untouched.
 - Folder ZIP downloads use the uncompressed ZIP format for low server overhead. Very huge folders will still need sufficient temporary browser disk space and may be slow; for multi-terabyte backup/restore, use `rsync` or Syncthing alongside this UI.
 - Deletions are permanent. Keep normal disk backups (and ideally SMART monitoring) for important data.

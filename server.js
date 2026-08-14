@@ -8,19 +8,36 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const PORT = Number(process.env.PORT || 8787);
-// NAS_VOLUMES is intentionally explicit: only these mounted data locations are visible.
-// Example: NAS_VOLUMES="Home=/home/alex;Media=/mnt/media;Archive=/mnt/archive"
 const APP_DATA = path.resolve(process.env.NAS_APP_DATA || path.join(__dirname, 'storage'));
 const TEMP_ROOT = path.join(APP_DATA, '.uploads');
 const MAX_JSON = 1024 * 1024;
-const VOLUMES = new Map((process.env.NAS_VOLUMES || `Files=${process.env.NAS_ROOT || path.join(__dirname, 'storage')}`).split(';').filter(Boolean).map(part => {
+let VOLUMES = new Map();
+function configuredVolumes(value) { return new Map(value.split(';').filter(Boolean).map(part => {
   const cut = part.indexOf('='); if (cut < 1) throw new Error('NAS_VOLUMES must use Label=/absolute/path entries');
   const label = part.slice(0, cut).trim(), diskPath = path.resolve(part.slice(cut + 1).trim());
   if (!/^[\w .-]+$/.test(label) || label === '.' || label === '..') throw new Error(`Invalid volume label: ${label}`);
   return [label, diskPath];
-}));
+})); }
+async function discoverVolumes() {
+  // Linux's mount table includes real disks, USB disks, and network shares. Exclude
+  // the Ubuntu root disk and kernel/runtime mounts so system files are never exposed.
+  if (process.env.NAS_VOLUMES) return configuredVolumes(process.env.NAS_VOLUMES);
+  if (process.platform !== 'linux') return new Map([['Files', path.resolve(process.env.NAS_ROOT || path.join(__dirname, 'storage'))]]);
+  const virtual = new Set(['proc','sysfs','devtmpfs','devpts','tmpfs','cgroup','cgroup2','overlay','squashfs','securityfs','pstore','debugfs','tracefs','fusectl','mqueue','autofs','configfs','binfmt_misc','nsfs','ramfs']);
+  const forbidden = ['/','/boot','/dev','/proc','/run','/snap','/sys','/var']; const result = new Map();
+  const mounts = await fsp.readFile('/proc/mounts','utf8');
+  for (const row of mounts.split('\n')) {
+    const [source, rawMount, type] = row.split(' '); if (!source || !rawMount || virtual.has(type)) continue;
+    const mount = rawMount.replace(/\\040/g,' ').replace(/\\011/g,'\t').replace(/\\134/g,'\\');
+    if (!path.isAbsolute(mount) || forbidden.some(prefix => mount === prefix || mount.startsWith(prefix + '/'))) continue;
+    let label = path.basename(mount).replace(/[^\w .-]/g,'_') || 'Drive', i = 2, candidate = label;
+    while (result.has(candidate)) candidate = `${label} ${i++}`;
+    result.set(candidate, mount);
+  }
+  return result;
+}
 
-async function init() { await fsp.mkdir(TEMP_ROOT, { recursive: true }); }
+async function init() { VOLUMES = await discoverVolumes(); await fsp.mkdir(TEMP_ROOT, { recursive: true }); }
 function fail(res, code, message) { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: message })); }
 function sendJson(res, value, code = 200) { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value)); }
 function safePath(relative = '') {
@@ -107,4 +124,4 @@ async function handleApi(req, res, url) {
   return fail(res,404,'Not found');
 }
 async function serve(req,res) { const url=new URL(req.url,'http://localhost'); try { if (url.pathname.startsWith('/api/')) return await handleApi(req,res,url); const file=url.pathname==='/' ? 'index.html' : url.pathname.slice(1); const target=path.resolve(__dirname,'public',file); if (!target.startsWith(path.join(__dirname,'public')+path.sep)) return fail(res,403,'Forbidden'); const data=await fsp.readFile(target); res.writeHead(200,{'Content-Type':mime(target)}); res.end(data); } catch(e) { console.error(e); fail(res,e.code==='ENOENT'?404:e.code==='EEXIST'?409:400,e.message); } }
-init().then(async()=>{ for (const [label, volume] of VOLUMES) { const st=await fsp.stat(volume); if (!st.isDirectory()) throw new Error(`${label} is not a directory`); } http.createServer(serve).listen(PORT,()=>console.log(`Lantern NAS at http://0.0.0.0:${PORT}\nVolumes: ${[...VOLUMES].map(([n,p])=>`${n}=${p}`).join(', ')}`)); });
+init().then(async()=>{ for (const [label, volume] of VOLUMES) { const st=await fsp.stat(volume); if (!st.isDirectory()) throw new Error(`${label} is not a directory`); } http.createServer(serve).listen(PORT,()=>console.log(`Lantern NAS at http://0.0.0.0:${PORT}\nDetected drives: ${[...VOLUMES].map(([n,p])=>`${n}=${p}`).join(', ') || 'none'}`)); });
