@@ -29,10 +29,8 @@ async function discoverVolumes() {
   for (const row of mounts.split('\n')) {
     const [source, rawMount, type] = row.split(' '); if (!source || !rawMount || virtual.has(type)) continue;
     const mount = rawMount.replace(/\\040/g,' ').replace(/\\011/g,'\t').replace(/\\134/g,'\\');
-    // /mnt is the NAS boundary. Nothing outside it (including Ubuntu's root drive)
-    // can be listed or accessed through the web app.
-    if (!mount.startsWith('/mnt/') || mount.split('/').length !== 3) continue;
-    let label = path.basename(mount).replace(/[^\w .-]/g,'_') || 'Drive', i = 2, candidate = label;
+    if (!mount.startsWith('/')) continue;
+    let label = mount === '/' ? 'Ubuntu root' : path.basename(mount).replace(/[^\w .-]/g,'_') || 'Drive', i = 2, candidate = label;
     while (result.has(candidate)) candidate = `${label} ${i++}`;
     result.set(candidate, mount);
   }
